@@ -234,7 +234,7 @@ endpoints.js — Core file which manipulates and exposes the data in Endpoints_i
 Endpoints_in.json — Core/Configuration file with information on out-of-the-box endpoints
 ErrorObj.js — Core file definition of the general error class in Backstrap.
 expressSettings.js - Extension file with direct access to Express for adding .use() statements
-jwt.js - used for decoding jwts when using an identity service
+jwt.js - used for creating, refreshing, and decoding jwts for auth (including when using an identity service)
 LICENSES.txt — Standard MIT license
 onInit.js - User-defined startup script
 package.json — NPM configuration file
