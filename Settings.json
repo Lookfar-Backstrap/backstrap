@@ -22,7 +22,7 @@
   },
   "identity": {
     "provider": "native",
-    "use_jwts": true,
+    "use_jwts": false,
     "jwt_ttl": 720,
     "domain": "",
     "client_id": "",

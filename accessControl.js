@@ -63,6 +63,11 @@ class AccessControl {
             reject(errorObj);
           });
         }
+        else if(this.settings.identity && this.settings.identity.use_jwts && this.settings.identity.use_jwts === true) {
+          this.authSigningKey = this.settings.identity.client_secret;
+          Object.freeze(this);
+          resolve(true);
+        }
         else {
           Object.freeze(this);
           resolve(true);
@@ -669,48 +674,55 @@ class AccessControl {
     return new Promise((resolve, reject) => {
       let [authType, authToken] = authHeader.split(' ');
       if(authType.toLowerCase() === 'bearer') {
-        jwt.verifyToken(authToken, this.authSigningKey)
-        .then((decodedToken) => {
-          let externalId = decodedToken.sub;
-          return this.dataAccess.getUserByExternalIdentityId(externalId, ['external-api']);
-        })
-        .then((usr) => {
-          if(usr.locked !== true) {
-            resolve({is_valid: true, user: usr});
-          }
-          else {
+
+        if(this.settings.identity && this.settings.identity.provider === 'auth0') {
+          jwt.verifyToken(authToken, this.authSigningKey)
+          .then((decodedToken) => {
+              let externalId = decodedToken.sub;
+              return this.dataAccess.getUserByExternalIdentityId(externalId, ['external-api']);
+          })
+          .then((usr) => {
+            if(usr.locked !== true) {
+              resolve({is_valid: true, user: usr});
+            }
+            else {
+              if(continueWhenInvalid) {
+                resolve({is_valid: false});
+              }
+              else {
+                let errorObj = new ErrorObj(401,
+                  'ac1108',
+                  __filename,
+                  'validateJwt',
+                  'User is locked',
+                  'unauthorized',
+                  null
+                );
+                reject(errorObj);
+              }
+            }
+          })
+          .catch((err) => {
             if(continueWhenInvalid) {
               resolve({is_valid: false});
             }
             else {
               let errorObj = new ErrorObj(401,
-                'ac1108',
+                'ac1107',
                 __filename,
                 'validateJwt',
-                'User is locked',
+                'Authentication Error',
                 'unauthorized',
-                null
+                err
               );
               reject(errorObj);
             }
-          }
-        })
-        .catch((err) => {
-          if(continueWhenInvalid) {
-            resolve({is_valid: false});
-          }
-          else {
-            let errorObj = new ErrorObj(401,
-              'ac1107',
-              __filename,
-              'validateJwt',
-              'Authentication Error',
-              'unauthorized',
-              err
-            );
-            reject(errorObj);
-          }
-        })
+          })
+        }
+        else {
+          // NATIVE JWTs
+          resolve(this.validateToken(authToken, false));
+        }
       }
       else {
         if(continueWhenInvalid) {
