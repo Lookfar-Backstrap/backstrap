@@ -67,7 +67,7 @@ function buildSignOptions(signingKey, options, defaultExpiresIn) {
     algorithm: resolveAlgorithm(signingKey, options.algorithm),
     expiresIn: options.expiresIn || defaultExpiresIn
   };
-  ['issuer', 'audience', 'subject', 'notBefore', 'keyid'].forEach((opt) => {
+  ['issuer', 'audience', 'subject', 'notBefore', 'keyid', 'jwtid'].forEach((opt) => {
     if(options[opt] != null) signOptions[opt] = options[opt];
   });
   return signOptions;
@@ -130,7 +130,7 @@ module.exports = {
   // CREATE AN AUTH (ACCESS) TOKEN FROM USER-DEFINED CLAIMS.
   // payload -- OBJECT OF CUSTOM CLAIMS TO EMBED IN THE TOKEN
   // signingKey -- RSA PRIVATE KEY (PEM) OR HMAC SECRET
-  // options -- OPTIONAL: algorithm, expiresIn (DEFAULT '1h'), issuer, audience, subject, notBefore, keyid
+  // options -- OPTIONAL: algorithm, expiresIn (DEFAULT '1h'), issuer, audience, subject, notBefore, keyid, jwtid
   createToken: (payload, signingKey, options = {}) => {
     let signOptions = buildSignOptions(signingKey, options, '1h');
     return signToken(payload, signingKey, signOptions, 'jwt0003', 'createToken');

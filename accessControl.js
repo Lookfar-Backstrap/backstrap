@@ -290,12 +290,21 @@ class AccessControl {
           }
         });
       })
+      .catch((err) => {
+        throw new ErrorObj(401,
+                           'ac0100',
+                           __filename,
+                           'signin',
+                           'unauthorized',
+                           'invalid credentials');
+      })
       .then((userObj) => {
         // START UP A SESSION
         return Promise.all([userObj, this.startSession(userObj, params.clientInfo)]);
       })
       .then(([userObj, sess]) => {
-          return Promise.all([userObj, sess.token, this.validateToken(apiToken, true)]);
+          let userToken = this.settings.identity && this.settings.identity.use_jwts === true ? sess.jwt : sess.token;
+          return Promise.all([userObj, userToken, this.validateToken(apiToken, true)]);
       })
       .then(([userObj, tkn, validTokenRes]) => {
           var sess = null;
@@ -312,14 +321,7 @@ class AccessControl {
           resolve(userObj);
       })
       .catch((err) => {
-        let errorObj = new ErrorObj(401,
-                                    'ac0100',
-                                    __filename,
-                                    'signin',
-                                    'unauthorized',
-                                    'invalid credentials'
-                                  );
-        reject(errorObj);
+        reject(err);
       });
     });
   }
@@ -458,15 +460,16 @@ class AccessControl {
 
   async startSession(userObj, clientInfo) {
     return new Promise((resolve, reject) => {
-      this.#getSessionToken()
-      .then((tkn) => {
-        if(userObj != null) {
-          return this.dataAccess.startSession(tkn, userObj.id, clientInfo, false);
-        }
-        else {
-          return this.dataAccess.startSession(tkn, null, clientInfo, true);
-        }
-      })
+      let sessionCmd;
+      if(userObj != null && this.settings.identity && this.settings.identity.use_jwts === true) {
+        sessionCmd = this.#createSessionJwt(userObj)
+        .then((sessionJwt) => this.dataAccess.startSession(null, userObj.id, clientInfo, false, null, sessionJwt));
+      }
+      else {
+        sessionCmd = this.#getSessionToken()
+        .then((tkn) => this.dataAccess.startSession(tkn, userObj != null ? userObj.id : null, clientInfo, userObj == null));
+      }
+      sessionCmd
       .then((newSess) => {
         resolve(newSess);
       })
@@ -529,69 +532,35 @@ class AccessControl {
   }
 
   async validateToken(tkn, continueWhenInvalid) {
-    return new Promise((resolve, reject) => {
-      if (tkn === undefined || tkn === null) {
-        if(continueWhenInvalid) {
-          resolve({is_valid: false});
-        }
-        else {
-          var errorObj = new ErrorObj(401,
-            'ac0005',
-            __filename,
-            'validateToken',
-            'no token provided'
-          );
-          reject(errorObj);
-        }
-        return;
+    const invalid = () => {
+      if(continueWhenInvalid) return {is_valid: false};
+      throw new ErrorObj(401, 'ac1005', __filename, 'validateToken',
+                         'could not find a valid session for this token', 'unauthorized');
+    };
+
+    if(tkn == null || tkn === '') return invalid();
+    const sess = await this.dataAccess.getSession(null, tkn);
+    if(!sess || sess.ended_at != null) return invalid();
+
+    if(sess.jwt != null) {
+      if(!this.settings.identity || !this.settings.identity.client_secret) {
+        throw new ErrorObj(500, 'ac1011', __filename, 'validateToken',
+                           'no session jwt signing key configured', 'There was a problem verifying your identity');
       }
-  
-      this.dataAccess.getSession(null, tkn)
-      .then((sess) => {
-        if(sess) {
-          resolve({is_valid:true, session:sess});
+      try {
+        const claims = await jwt.verifyToken(tkn, this.settings.identity.client_secret, {algorithms: ['HS256']});
+        if(typeof(claims.exp) !== 'number') return invalid();
+      }
+      catch(err) {
+        if(err && err.name === 'TokenExpiredError') {
+          await this.utilities.invalidateSession(sess);
+          throw new ErrorObj(401, 'ac1010', __filename, 'validateToken',
+                             'session jwt expired', 'unauthorized');
         }
-        else {
-          if(continueWhenInvalid) {
-            resolve({is_valid: false});
-          }
-          else {
-            let errorObj = new ErrorObj(401,
-                                      'ac1005',
-                                      __filename,
-                                      'validateToken',
-                                      'could not find session for this token',
-                                      'unauthorized',
-                                      null
-                                    );
-            reject(errorObj);
-          }
-        }
-      })
-      .catch((err) => {
-        if(continueWhenInvalid) {
-          resolve({is_valid: false});
-        }
-        else {
-          if (err !== undefined && err !== null && typeof (err.AddToError) === 'function') {
-            err.setStatus(401);
-            err.setMessages('could not find session for this token', 'unauthorized');
-            reject(err.AddToError(__filename, 'validateToken', 'could not find session for this token'));
-          }
-          else {
-            let errorObj = new ErrorObj(401,
-              'ac1004',
-              __filename,
-              'validateToken',
-              'could not find session for this token',
-              'unauthorized',
-              err
-            );
-            reject(errorObj);
-          }
-        }
-      });
-    });
+        return invalid();
+      }
+    }
+    return {is_valid: true, session: sess};
   }
 
   async validateBasicAuth(authHeader, continueWhenInvalid) {
@@ -1019,6 +988,50 @@ class AccessControl {
               );
               reject(errorObj);
           }
+      });
+    });
+  }
+
+  async #createSessionJwt(userObj) {
+    return new Promise((resolve, reject) => {
+      let payloadCmd;
+      if(this.extension && typeof(this.extension.jwtData) === 'function') {
+        payloadCmd = Promise.resolve(this.extension.jwtData(userObj));
+      }
+      else {
+        payloadCmd = Promise.resolve({id: userObj.id, roles: userObj.roles});
+      }
+
+      payloadCmd
+      .then((payload) => {
+        let ttl = this.settings.identity.jwt_ttl;
+        if(typeof(ttl) !== 'number' || !Number.isSafeInteger(ttl * 60) || ttl <= 0) {
+          throw new Error('identity.jwt_ttl must be a positive number of minutes with whole-second precision');
+        }
+        return jwt.createToken(payload, this.settings.identity.client_secret, {
+          algorithm: 'HS256',
+          expiresIn: ttl * 60,
+          jwtid: crypto.randomBytes(32).toString('hex')
+        });
+      })
+      .then((signedJwt) => {
+        resolve(signedJwt);
+      })
+      .catch((err) => {
+        if(err && typeof(err.AddToError) === 'function') {
+          reject(err.AddToError(__filename, 'createSessionJwt'));
+        }
+        else {
+          let errorObj = new ErrorObj(500,
+                                      'ac1050',
+                                      __filename,
+                                      'createSessionJwt',
+                                      'error creating session jwt',
+                                      'There was a problem with your request. Please try again.',
+                                      err
+                                    );
+          reject(errorObj);
+        }
       });
     });
   }

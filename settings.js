@@ -13,6 +13,7 @@ class Settings {
     try {
       if(file.indexOf(rootDir) !== 0) file = `${rootDir}/${file}`;
       let data = require(file);
+      this.file = file;
       this.port = process.env.PORT || data.server_port;
       this.api_name = null;
       this.token_header = data.token_header || 'bs_api_token';
@@ -35,11 +36,15 @@ class Settings {
         api_key: data.mail_options.api_key || null,
         template_directory: data.mail_options.template_directory || "./templates/"
       };
+      this.configuredClientSecret = data.identity.client_secret || null;
+      this.clientSecretFromEnvironment = !!process.env.CLIENT_SECRET;
       this.identity = {
         provider: data.identity.provider || "native",
+        use_jwts: data.identity.use_jwts != null ? data.identity.use_jwts : false,
+        jwt_ttl: data.identity.jwt_ttl != null ? data.identity.jwt_ttl : null,
         domain: data.identity.domain || null,
         client_id: data.identity.client_id || null,
-        client_secret: data.identity.client_secret || null,
+        client_secret: process.env.CLIENT_SECRET || data.identity.client_secret || null,
         audience: data.identity.audience || null,
         key_url: data.identity.key_url || null,
         kid: data.identity.kid || null,
@@ -83,9 +88,11 @@ class Settings {
         },
         identity: {
           provider: this.identity.provider,
+          use_jwts: this.identity.use_jwts,
+          jwt_ttl: this.identity.jwt_ttl,
           domain: this.identity.domain,
           client_id: this.identity.client_id,
-          client_secret: this.identity.client_secret,
+          client_secret: this.clientSecretFromEnvironment ? this.configuredClientSecret : this.identity.client_secret,
           audience: this.identity.audience,
           key_url: this.identity.key_url,
           kid: this.identity.kid,
@@ -98,7 +105,7 @@ class Settings {
       }
     
       var fswrite = util.promisify(fs.writeFile);
-      fswrite(file, JSON.stringify(writeObj, null, 4))
+      fswrite(this.file, JSON.stringify(writeObj, null, 4))
       .then((write_res) => {
         resolve(true);
       })

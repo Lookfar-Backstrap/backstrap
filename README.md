@@ -664,6 +664,10 @@ And now the framework will expect that API tokens will be found in a header call
 
 You obtain that token by using the out-of-the-box endpoint /common/accounts/signIn/1.0.0 which if successful returns the token as a parameter of the response or through a custom endpoint that leverages AccessControl.signIn().
 
+Set `identity.use_jwts` to `true` to issue session JWTs instead of opaque tokens. Set `identity.jwt_ttl` to a positive number of minutes (with whole-second precision) and configure an HS256 signing secret using `CLIENT_SECRET` or `identity.client_secret`. The JWT is sent in the same `token_header`. Its payload comes from `accessControl_ext.js`'s `jwtData(user)`, or defaults to the user's `id` and `roles`. Each JWT has a fixed expiration independent of the sliding session idle timeout; on an expired JWT request the session is invalidated and the server returns 401. The user must sign in again.
+
+Existing databases created before JWT support need a `jwt TEXT` column added to `bs3_sessions`.
+
 ### Permissions
 That explains how to make an authenticated requests, but you may not want all authenticated users to have access to the same endpoints.  For example, you may have an endpoint designed for admins which retrieves information on any user in the system based on name.  You certainly do not want your standard users to have the ability to get private information about each other.  The framework handles this by using endpoint level permissions based on user role.  You can define a new user role (super-user, admin-user, and default-user are set up out-of-the-box), and then assign either whole areas, whole controllers, or specific methods from specific controllers in specific areas as valid endpoints for that role.  This is accomplished in the Security.json file.  Initially, the file looks like this:
 ```

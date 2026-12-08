@@ -5,6 +5,13 @@ class AccessControlExtension {
     this.settings = ac.settings;
   }
 
+  async jwtData(user) {
+    return new Promise(async (resolve, reject) => {
+      var tokenData = {id: user.id, roles: user.roles}
+
+      resolve(tokenData);
+    });
+  }
 
 }
 

@@ -22,6 +22,8 @@
   },
   "identity": {
     "provider": "native",
+    "use_jwts": true,
+    "jwt_ttl": 720,
     "domain": "",
     "client_id": "",
     "client_secret": "",

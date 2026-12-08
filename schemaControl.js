@@ -98,6 +98,7 @@ class SchemaControl {
           let sessTblCreate = `CREATE TABLE bs3_sessions (
                                 id SERIAL PRIMARY KEY NOT NULL,
                                 token VARCHAR(256),
+                                jwt TEXT,
                                 client_info JSONB,
                                 created_at TIMESTAMP,
                                 ended_at TIMESTAMP,
@@ -107,6 +108,16 @@ class SchemaControl {
                               )`;
           createCmds.push(this.dataAccess.runSql(sessTblCreate, [], connection));
           createSessTable = true;
+        }
+        else {
+          createCmds.push(this.dataAccess.runSql(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bs3_sessions' AND column_name = 'jwt'",
+            [], connection
+          ).then((columns) => {
+            if(columns.length === 0) {
+              return this.dataAccess.runSql("ALTER TABLE bs3_sessions ADD COLUMN jwt TEXT", [], connection);
+            }
+          }));
         }
         return Promise.all(createCmds);
       })

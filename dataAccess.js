@@ -823,11 +823,11 @@ class DataAccess {
     });
   }
 
-  async startSession(token, userId, clientInfo, isAnonymous, connection) {
+  async startSession(token, userId, clientInfo, isAnonymous, connection, sessionJwt) {
     return new Promise((resolve, reject) => {
       if(isAnonymous == null) isAnonymous = false;
-      let sql = "INSERT INTO bs3_sessions(token, user_id, client_info, anonymous, created_at, last_touch) VALUES($1, $2, $3, $4, NOW(), NOW()) RETURNING *";
-      let params = [token, userId, clientInfo, isAnonymous]
+      let sql = "INSERT INTO bs3_sessions(token, user_id, client_info, anonymous, jwt, created_at, last_touch) VALUES($1, $2, $3, $4, $5, NOW(), NOW()) RETURNING *";
+      let params = [token, userId, clientInfo, isAnonymous, sessionJwt || null]
     
       this.runSql(sql, params, connection)
       .then((sessRes) => {
@@ -1301,7 +1301,7 @@ class DataAccess {
         params.push(sid);
       }
       else if(tkn) {
-        sql += " token = $1";
+        sql += " (jwt = $1 OR (jwt IS NULL AND token = $1))";
         params.push(tkn);
       }
     
